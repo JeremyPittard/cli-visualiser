@@ -79,21 +79,18 @@ function drawMeter(frame, rect, state) {
 }
 
 export function drawApp(frame, state) {
-  const [header, meter, controls] = split(frame.rect, 'rows', [4, -1, 3]);
-  const title = 'Now Playing';
-  const centerWidth = Math.min(header.columns, Math.max(widthOf(title) + 2, Math.floor(header.columns * 0.3)));
-  const sideWidth = Math.floor((header.columns - centerWidth) / 2);
-  const [track, heading, clock] = split(header, 'columns', [sideWidth, header.columns - (2 * sideWidth), sideWidth]);
+  const [header, meter, controls] = split(frame.rect, 'rows', [3, -1, 3]);
+  const clockWidth = Math.min(header.columns, 12);
+  const [track, clock] = split(header, 'columns', [header.columns - clockWidth, clockWidth]);
 
   const rawTrackText = state.trackText || (state.demo
     ? 'Synthetic demo audio\nDemo artist\nDemo album'
     : 'Looking for Windows Now Playing…');
   const trackText = config.useCensoredWordList ? replaceWords(rawTrackText) : rawTrackText;
   drawTrackDetails(frame, track, trackText);
-  centeredText(frame, heading, title, { fg: theme.colors.heading, bold: true });
   const clockText = formatClock();
   const clockX = clock.x + Math.max(0, clock.columns - widthOf(clockText) - 1);
-  const clockY = clock.y + Math.floor(clock.rows / 2);
+  const clockY = header.y;
   text(frame, clockX, clockY, clockText, { fg: theme.colors.heading, bold: true }, clock);
   drawMeter(frame, meter, state);
 
