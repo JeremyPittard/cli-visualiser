@@ -17,6 +17,22 @@ export function getMeterState(levels) {
   return detected ? { detected, bars } : { detected: false, bars: [] };
 }
 
+export function getVuMeterState(levels, floorDb = -36) {
+  const meter = getMeterState(levels);
+  if (!meter.detected) {
+    return { detected: false, level: 0, decibels: floorDb, normalized: 0 };
+  }
+
+  const level = Math.sqrt(meter.bars.reduce((sum, value) => sum + value ** 2, 0) / meter.bars.length);
+  const decibels = Math.max(floorDb, 20 * Math.log10(level));
+  return {
+    detected: true,
+    level,
+    decibels,
+    normalized: Math.max(0, Math.min(1, (decibels - floorDb) / -floorDb)),
+  };
+}
+
 export function smoothLevels(previous, target, attack = 0.55, release = 0.18) {
   return target.map((value, index) => {
     const prior = previous[index] ?? 0;

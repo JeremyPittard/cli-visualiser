@@ -48,13 +48,13 @@ Edit [`config.json`](config.json) and restart the app to apply changes.
   "censoredWords": {
     "word": "replacement"
   },
-  "animationType": "peak"
+  "animationType": "vu"
 }
 ```
 
 - `useCensoredWordList`: enables or disables substitutions in displayed track, artist, and album text. Defaults to `true`.
 - `censoredWords`: maps whole words to replacement text. Matching ignores case and preserves uppercase/title case where possible.
-- `animationType`: currently supports only `"peak"`, which renders the spectrum with held peak markers.
+- `animationType`: `"peak"` renders spectrum bars with held peak markers; `"vu"` renders a single analog RMS needle dial; `"ecg"` renders an ECG-style trace of frequency bands (audio spectrum, not heart data).
 
 ## Layout
 

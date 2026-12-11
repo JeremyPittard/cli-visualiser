@@ -24,8 +24,8 @@ for (const [word, replacement] of Object.entries(values.censoredWords)) {
     throw new TypeError('config.json: censoredWords entries need a non-empty word and string replacement');
   }
 }
-if (values.animationType !== 'peak') {
-  throw new RangeError('config.json: animationType must be "peak" (only supported type currently)');
+if (!['peak', 'vu', 'ecg'].includes(values.animationType)) {
+  throw new RangeError('config.json: animationType must be "peak", "vu", or "ecg"');
 }
 
 export const config = Object.freeze({
