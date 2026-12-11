@@ -1,6 +1,8 @@
 import { split, text, widthOf } from 'tui';
 import { BAR_COLUMN_WIDTH, getMeterState, renderBars, renderLoadingAnimation, SOUND_THRESHOLD } from '../view-model.js';
 import { theme } from './theme.js';
+import { config } from '../config.js';
+import { replaceWords } from './word-replacements.js';
 
 function centeredText(frame, rect, value, style, vertical = 'center') {
   const lines = String(value).split('\n');
@@ -14,7 +16,30 @@ function centeredText(frame, rect, value, style, vertical = 'center') {
   });
 }
 
-function drawMeter(frame, rect, state) {
+function drawTrackDetails(frame, rect, value) {
+  const lines = String(value).split('\n');
+  const styles = [
+    { fg: theme.colors.track, bold: true },
+    { fg: theme.colors.track },
+    { fg: theme.colors.track, dim: true },
+  ];
+  const firstY = rect.y + Math.max(0, Math.floor((rect.rows - lines.length) / 2));
+
+  lines.forEach((line, index) => {
+    text(frame, rect.x + 1, firstY + index, line, styles[index] ?? styles.at(-1), rect);
+  });
+}
+
+function formatClock(date = new Date()) {
+  return new Intl.DateTimeFormat('en-GB', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  }).format(date);
+}
+
+function drawPeakMeter(frame, rect, state) {
   if (state.captureError) {
     centeredText(frame, rect, `Audio capture unavailable\n${state.captureError}`, { fg: theme.colors.error });
     return;
@@ -45,15 +70,31 @@ function drawMeter(frame, rect, state) {
   });
 }
 
-export function drawApp(frame, state) {
-  const [header, track, meter, controls] = split(frame.rect, 'rows', [3, 4, -1, 3]);
-  const title = 'Now Playing';
-  centeredText(frame, header, title, { fg: theme.colors.heading, bold: true });
+const METER_ANIMATIONS = {
+  peak: drawPeakMeter,
+};
 
-  const trackText = state.trackText || (state.demo
+function drawMeter(frame, rect, state) {
+  METER_ANIMATIONS[config.animationType](frame, rect, state);
+}
+
+export function drawApp(frame, state) {
+  const [header, meter, controls] = split(frame.rect, 'rows', [4, -1, 3]);
+  const title = 'Now Playing';
+  const centerWidth = Math.min(header.columns, Math.max(widthOf(title) + 2, Math.floor(header.columns * 0.3)));
+  const sideWidth = Math.floor((header.columns - centerWidth) / 2);
+  const [track, heading, clock] = split(header, 'columns', [sideWidth, header.columns - (2 * sideWidth), sideWidth]);
+
+  const rawTrackText = state.trackText || (state.demo
     ? 'Synthetic demo audio\nDemo artist\nDemo album'
     : 'Looking for Windows Now Playing…');
-  centeredText(frame, track, trackText, { fg: theme.colors.track });
+  const trackText = config.useCensoredWordList ? replaceWords(rawTrackText) : rawTrackText;
+  drawTrackDetails(frame, track, trackText);
+  centeredText(frame, heading, title, { fg: theme.colors.heading, bold: true });
+  const clockText = formatClock();
+  const clockX = clock.x + Math.max(0, clock.columns - widthOf(clockText) - 1);
+  const clockY = clock.y + Math.floor(clock.rows / 2);
+  text(frame, clockX, clockY, clockText, { fg: theme.colors.heading, bold: true }, clock);
   drawMeter(frame, meter, state);
 
   const footer = state.controlsText || (state.demo

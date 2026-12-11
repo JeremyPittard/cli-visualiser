@@ -1,0 +1,12 @@
+{
+  "useCensoredWordList": true,
+  "censoredWords": {
+    "fuck": "duck",
+    "fucking": "ducking",
+    "fucked": "ducked",
+    "cunt": "C Bomb",
+    "bastard": "bazza",
+    "bastards": "bazzas"
+  },
+  "animationType": "peak"
+}
