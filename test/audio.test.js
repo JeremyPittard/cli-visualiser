@@ -29,6 +29,19 @@ test('audio tone produces a frequency-dependent spectrum', () => {
   assert.ok(frame.bands[0] < Math.max(...frame.bands));
 });
 
+test('stereo analysis keeps phase-opposed channel audio', () => {
+  const buffer = Buffer.alloc(2048 * 4);
+  for (let i = 0; i < 2048; i++) {
+    const sample = Math.round(Math.sin((2 * Math.PI * 440 * i) / 48_000) * 0.6 * 32767);
+    buffer.writeInt16LE(sample, i * 4);
+    buffer.writeInt16LE(-sample, i * 4 + 2);
+  }
+
+  const [frame] = new SpectrumAnalyzer().pushPcm16(buffer);
+  assert.ok(frame.rms > 0.1);
+  assert.ok(Math.max(...frame.bands) > 0);
+});
+
 test('spectrum levels preserve differences between quiet and loud audio', () => {
   const quiet = new SpectrumAnalyzer().pushPcm16(pcm16Tone(440, 2048, 0.02))[0];
   const loud = new SpectrumAnalyzer().pushPcm16(pcm16Tone(440, 2048, 0.2))[0];

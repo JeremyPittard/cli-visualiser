@@ -1,5 +1,6 @@
 {
   "useCensoredWordList": true,
+  "layout": "peak-archive",
   "censoredWords": {
     "fuck": "duck",
     "fucking": "ducking",
@@ -7,6 +8,5 @@
     "cunt": "C Bomb",
     "bastard": "bazza",
     "bastards": "bazzas"
-  },
-  "animationType": "peak"
+  }
 }

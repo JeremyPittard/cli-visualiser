@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { config } from '../src/config.js';
 import { replaceWords } from '../src/ui/word-replacements.js';
 
-test('loads supported animation settings from config.json', () => {
+test('loads layout and word-replacement settings from config.json', () => {
   assert.equal(config.useCensoredWordList, true);
-  assert.ok(['peak', 'vu', 'ecg'].includes(config.animationType));
+  assert.equal(config.layout, 'peak-archive');
+  assert.equal('animationType' in config, false);
   assert.equal(replaceWords('FUCK'), 'DUCK');
 });

@@ -1,18 +1,33 @@
 import { matchesShortcut, runApp } from 'tui';
 import { startSystemAudio } from './audio.js';
 import {
-  BAR_COLUMN_WIDTH,
   SOUND_THRESHOLD,
+  createPlaybackPositionEstimator,
   smoothLevels,
   updatePeakHold,
 } from './view-model.js';
 import { readNowPlaying, sendMediaControl } from './windows-media.js';
 import { drawApp } from './ui/view.js';
 
+const TRACK_INFO_FIELDS = [
+  'title',
+  'artist',
+  'album',
+  'playback',
+  'genre',
+  'position',
+  'duration',
+  'trackNumber',
+  'albumTrackCount',
+  'app',
+];
+
+const estimatePlaybackPosition = createPlaybackPositionEstimator();
 const demo = process.argv.includes('--demo');
 const state = {
   demo,
   trackText: '',
+  trackInfo: null,
   controlsText: null,
   levels: Array(24).fill(0),
   peaks: [],
@@ -49,29 +64,33 @@ function runMediaControl(action) {
   });
 }
 
+function hasTrackInfoChanged(current, previous) {
+  if (current === previous) return false;
+  if (!current || !previous) return true;
+  return TRACK_INFO_FIELDS.some((field) => current[field] !== previous[field]);
+}
+
 function refreshNowPlaying() {
   if (demo) return;
+  let currentTrack = null;
   let trackText;
   try {
-    const currentTrack = readNowPlaying();
-    trackText = currentTrack
-      ? `${currentTrack.title}${currentTrack.trackNumber
-        ? ` • Track ${currentTrack.trackNumber}${currentTrack.albumTrackCount ? ` of ${currentTrack.albumTrackCount}` : ''}`
-        : ''}\n${currentTrack.artist}\n${currentTrack.album}`
-      : 'No Windows media session';
+    currentTrack = estimatePlaybackPosition(readNowPlaying(), Date.now());
+    trackText = currentTrack ? '' : 'No Windows media session';
   } catch {
+    estimatePlaybackPosition(null, Date.now());
     trackText = 'Windows Now Playing unavailable';
   }
-  if (trackText !== state.trackText) {
+  if (trackText !== state.trackText || hasTrackInfoChanged(currentTrack, state.trackInfo)) {
     state.trackText = trackText;
+    state.trackInfo = currentTrack;
     app?.redraw();
   }
 }
 
 function demoLevels(frame) {
-  const maxBands = Math.max(1, Math.min(48, Math.floor((frame.rect.columns + 1) / BAR_COLUMN_WIDTH)));
   const elapsedFrames = frame.time / 33;
-  return Array.from({ length: maxBands }, (_, index) => {
+  return Array.from({ length: 24 }, (_, index) => {
     const envelope = Math.max(0, Math.sin(index * 0.21 + elapsedFrames * 0.045));
     const ripple = 0.65 + 0.35 * Math.sin(index * 0.61 - elapsedFrames * 0.08);
     return Math.min(1, envelope * ripple);
@@ -136,6 +155,7 @@ if (demo) {
 }
 
 app = runApp({
+  colors: 'truecolor',
   fps: 30,
   view,
   keys,

@@ -8,6 +8,8 @@ const MEDIA_KEYS = {
   previous: 'Previous',
 };
 
+const PLAYBACK_STATUS = { 3: 'STOPPED', 4: 'PLAYING', 5: 'PAUSED' };
+
 export function readNowPlaying() {
   const session = SMTCMonitor.getCurrentMediaSession();
   if (!session) return null;
@@ -19,10 +21,17 @@ export function readNowPlaying() {
   const albumTrackCount = Number(session.media?.albumTrackCount);
   if (!title && !artist) return null;
 
+  const genres = Array.isArray(session.media?.genres) ? session.media.genres.filter(Boolean) : [];
+  const position = session.timeline?.position;
+  const duration = session.timeline?.duration;
   return {
     title: title || 'Unknown track',
     artist: artist || 'Unknown artist',
     album: album || 'Unknown album',
+    playback: PLAYBACK_STATUS[session.playback?.playbackStatus] ?? null,
+    genre: genres.length > 0 ? genres.join(' / ') : null,
+    position: Number.isFinite(position) && position >= 0 ? position : null,
+    duration: Number.isFinite(duration) && duration > 0 ? duration : null,
     trackNumber: Number.isInteger(trackNumber) && trackNumber > 0 ? trackNumber : null,
     albumTrackCount: Number.isInteger(albumTrackCount) && albumTrackCount > 0 ? albumTrackCount : null,
     app: session.sourceAppId,

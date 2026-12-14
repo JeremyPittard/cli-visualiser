@@ -24,12 +24,12 @@ for (const [word, replacement] of Object.entries(values.censoredWords)) {
     throw new TypeError('config.json: censoredWords entries need a non-empty word and string replacement');
   }
 }
-if (!['peak', 'vu', 'ecg'].includes(values.animationType)) {
-  throw new RangeError('config.json: animationType must be "peak", "vu", or "ecg"');
+if (values.layout !== 'peak-archive') {
+  throw new RangeError('config.json: layout must be "peak-archive"');
 }
 
 export const config = Object.freeze({
   useCensoredWordList: values.useCensoredWordList,
   censoredWords: Object.freeze({ ...values.censoredWords }),
-  animationType: values.animationType,
+  layout: values.layout,
 });

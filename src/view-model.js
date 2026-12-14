@@ -1,5 +1,7 @@
 export const SOUND_THRESHOLD = 0.015;
-export const BAR_COLUMN_WIDTH = 3;
+export const LEVEL_FLOOR_DB = -66;
+export const LEVEL_RANGE_DB = 48;
+export const PEAK_HOLD_MS = 400;
 
 const LOADING_FRAMES = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
 
@@ -17,19 +19,39 @@ export function getMeterState(levels) {
   return detected ? { detected, bars } : { detected: false, bars: [] };
 }
 
-export function getVuMeterState(levels, floorDb = -36) {
-  const meter = getMeterState(levels);
-  if (!meter.detected) {
-    return { detected: false, level: 0, decibels: floorDb, normalized: 0 };
-  }
+export function createPlaybackPositionEstimator() {
+  let anchor = null;
 
-  const level = Math.sqrt(meter.bars.reduce((sum, value) => sum + value ** 2, 0) / meter.bars.length);
-  const decibels = Math.max(floorDb, 20 * Math.log10(level));
-  return {
-    detected: true,
-    level,
-    decibels,
-    normalized: Math.max(0, Math.min(1, (decibels - floorDb) / -floorDb)),
+  return (track, now) => {
+    if (!track) {
+      anchor = null;
+      return null;
+    }
+    if (!Number.isFinite(track.position) || !Number.isFinite(track.duration) || track.duration <= 0) {
+      anchor = null;
+      return track;
+    }
+
+    const matchesTrack = anchor
+      && anchor.title === track.title
+      && anchor.artist === track.artist
+      && anchor.album === track.album
+      && anchor.app === track.app
+      && anchor.duration === track.duration;
+    if (!matchesTrack) {
+      anchor = { ...track, reportedPosition: track.position, updatedAt: now };
+    } else {
+      const previousPosition = anchor.position
+        + (anchor.playback === 'PLAYING' ? Math.max(0, now - anchor.updatedAt) / 1000 : 0);
+      if (track.playback !== anchor.playback) {
+        anchor = { ...track, position: previousPosition, reportedPosition: track.position, updatedAt: now };
+      } else if (Math.abs(track.position - anchor.reportedPosition) >= 1) {
+        anchor = { ...track, reportedPosition: track.position, updatedAt: now };
+      }
+    }
+
+    const elapsed = anchor.playback === 'PLAYING' ? Math.max(0, now - anchor.updatedAt) / 1000 : 0;
+    return { ...track, position: Math.min(track.duration, anchor.position + elapsed) };
   };
 }
 
@@ -41,7 +63,7 @@ export function smoothLevels(previous, target, attack = 0.55, release = 0.18) {
   });
 }
 
-export function updatePeakHold(previous, levels, now, holdMs = 400, decayPerSecond = 0.8) {
+export function updatePeakHold(previous, levels, now, holdMs = PEAK_HOLD_MS, decayPerSecond = 0.8) {
   return levels.map((level, index) => {
     const oldPeak = previous[index] ?? { level: 0, heldUntil: now, updatedAt: now };
     if (level >= oldPeak.level) {
@@ -56,19 +78,6 @@ export function updatePeakHold(previous, levels, now, holdMs = 400, decayPerSeco
   });
 }
 
-export function renderBars(levels, height, peaks = []) {
-  const safeHeight = Math.max(1, Math.floor(height));
-  const heights = levels.map((level) => Math.round(Math.max(0, Math.min(1, level)) * safeHeight));
-  const peakHeights = levels.map((_, index) => Math.round(Math.max(0, Math.min(1, peaks[index]?.level ?? 0)) * safeHeight));
-  const rows = [];
-  for (let row = 0; row < safeHeight; row++) {
-    const threshold = safeHeight - row;
-    rows.push(heights.map((barHeight, index) => {
-      if (peakHeights[index] === threshold && threshold > 0) {
-        return '▰▰';
-      }
-      return barHeight >= threshold ? '▄▄' : '  ';
-    }).join(' '));
-  }
-  return rows.join('\n');
+export function levelToDb(level) {
+  return level > 0 ? LEVEL_FLOOR_DB + level * LEVEL_RANGE_DB : -Infinity;
 }
