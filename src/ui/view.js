@@ -10,7 +10,7 @@ import {
 } from '../view-model.js';
 import { theme } from './theme.js';
 import { config } from '../config.js';
-import { replaceWords } from './word-replacements.js';
+import { replaceWords, replaceWordsWithSegments } from './word-replacements.js';
 
 const PEAK_BANDS = ['LOW', 'LOW-MID', 'MID', 'HIGH-MID', 'HIGH'];
 const METER_FILL = '▉';
@@ -34,6 +34,20 @@ function inset(rect, columns, rows = 0) {
 
 function display(value) {
   return config.useCensoredWordList ? replaceWords(String(value)) : String(value);
+}
+
+function drawDisplayText(frame, rect, x, y, value, style = theme.colors.track) {
+  const segments = config.useCensoredWordList
+    ? replaceWordsWithSegments(String(value))
+    : [{ text: String(value), replaced: false }];
+  let column = x;
+
+  for (const segment of segments) {
+    text(frame, column, y, segment.text, {
+      fg: segment.replaced ? theme.colors.censoredWord : style,
+    }, rect);
+    column += widthOf(segment.text);
+  }
 }
 
 function centeredText(frame, rect, value, style) {
@@ -120,14 +134,15 @@ function drawRule(frame, rect, y, title = null) {
 
 function trackSummary(state) {
   const info = state.trackInfo;
-  if (info) return `${display(info.title)} - ${display(info.artist)}`;
-  return display(String(state.trackText || 'Looking for Windows Now Playing…').split('\n')[0]);
+  if (info) return `${info.title} - ${info.artist}`;
+  return String(state.trackText || 'Looking for Windows Now Playing…').split('\n')[0];
 }
 
 function drawHeader(frame, rect, state, trackPanelVisible) {
+  const summary = trackPanelVisible ? null : trackSummary(state);
   const track = trackPanelVisible
     ? `[track: ${state.demo ? 'DEMO' : 'NOW PLAYING'}]`
-    : `[track: ${trackSummary(state)}]`;
+    : `[track: ${display(summary)}]`;
   const header = joinFitting([
     { text: '[tidal-spectrum]', priority: 5 },
     { text: '[layout: peak-archive]', priority: 2 },
@@ -135,8 +150,18 @@ function drawHeader(frame, rect, state, trackPanelVisible) {
     { text: `[${frame.rect.columns}x${frame.rect.rows}]`, priority: 1 },
     { text: `[${formatClock()}]`, priority: 3 },
   ], rect.columns);
+  const trackStart = header.indexOf(track);
 
-  text(frame, rect.x, rect.y, header, { fg: theme.colors.heading }, rect);
+  if (summary !== null && trackStart >= 0) {
+    const prefix = header.slice(0, trackStart + '[track: '.length);
+    const suffix = header.slice(trackStart + track.length);
+    text(frame, rect.x, rect.y, prefix, { fg: theme.colors.heading }, rect);
+    const summaryX = rect.x + widthOf(prefix);
+    drawDisplayText(frame, rect, summaryX, rect.y, summary, theme.colors.heading);
+    text(frame, summaryX + widthOf(display(summary)), rect.y, `]${suffix}`, { fg: theme.colors.heading }, rect);
+  } else {
+    text(frame, rect.x, rect.y, header, { fg: theme.colors.heading }, rect);
+  }
 }
 
 function drawDbScale(frame, rect, y, barX, barWidth) {
@@ -232,19 +257,19 @@ function trackFields(state) {
   const info = state.trackInfo;
   if (!info) {
     const lines = String(state.trackText || 'Looking for Windows Now Playing…').split('\n').filter(Boolean);
-    if (lines.length < 2) return [['Status', display(lines[0] ?? '')]];
-    return [['Title', display(lines[0])], ['Artist', display(lines[1])], ['Album', display(lines[2] ?? '')]];
+    if (lines.length < 2) return [['Status', lines[0] ?? '']];
+    return [['Title', lines[0]], ['Artist', lines[1]], ['Album', lines[2] ?? '']];
   }
 
   const fields = [
-    ['Title', display(info.title)],
-    ['Artist', display(info.artist)],
-    ['Album', display(info.album)],
+    ['Title', info.title],
+    ['Artist', info.artist],
+    ['Album', info.album],
   ];
   if (Number.isFinite(info.position) && Number.isFinite(info.duration) && info.duration > 0) {
     fields.push(['Duration', { position: Math.min(info.position, info.duration), duration: info.duration }]);
   }
-  if (info.genre) fields.push(['Genre', display(info.genre)]);
+  if (info.genre) fields.push(['Genre', info.genre]);
   if (info.app) fields.push(['Player', info.app]);
   if (info.trackNumber) {
     const number = String(info.trackNumber).padStart(2, '0');
@@ -283,12 +308,12 @@ function drawTrackPanel(frame, rect, state) {
     const artist = fields.find(([label]) => label === 'Artist')?.[1] ?? '';
     const album = fields.find(([label]) => label === 'Album')?.[1] ?? '';
     const duration = fields.find(([label]) => label === 'Duration')?.[1];
-    text(frame, x, content.y, `Title: ${title}  •  Artist: ${artist}`, { fg: theme.colors.track }, content);
+    drawDisplayText(frame, content, x, content.y, `Title: ${title}  •  Artist: ${artist}`);
     if (duration && content.rows > 1) {
       text(frame, x, content.y + 1, 'Duration:', { fg: theme.colors.label }, content);
       drawDuration(frame, content, x + 10, content.y + 1, duration);
     } else if (content.rows > 1) {
-      text(frame, x, content.y + 1, `Album: ${album}`, { fg: theme.colors.track }, content);
+      drawDisplayText(frame, content, x, content.y + 1, `Album: ${album}`);
     }
     return;
   }
@@ -296,7 +321,7 @@ function drawTrackPanel(frame, rect, state) {
   fields.slice(0, content.rows).forEach(([label, value], index) => {
     const y = content.y + index;
     text(frame, x, y, `${label}:`, { fg: theme.colors.label }, content);
-    if (typeof value === 'string') text(frame, x + 10, y, value, { fg: theme.colors.track }, content);
+    if (typeof value === 'string') drawDisplayText(frame, content, x + 10, y, value);
     else drawDuration(frame, content, x + 10, y, value);
   });
 }

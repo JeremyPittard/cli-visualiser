@@ -85,9 +85,20 @@ test('replaces configured words in displayed track metadata', () => {
   assert.match(fromText, /Duck/);
   assert.doesNotMatch(fromText, /Fuck/);
 
-  const fromInfo = render(baseState({ trackInfo: { ...TRACK, title: 'Fuck' } })).screen().join('\n');
+  const fromInfoApp = render(baseState({ trackInfo: { ...TRACK, title: 'Fuck' } }));
+  const fromInfo = fromInfoApp.screen().join('\n');
   assert.match(fromInfo, /Duck/);
   assert.doesNotMatch(fromInfo, /Fuck/);
+  const replacement = fromInfoApp.find('Duck');
+  assert.equal(fromInfoApp.cell(replacement.x, replacement.y).fg, theme.colors.censoredWord);
+
+  const compact = render(baseState({ trackInfo: { ...TRACK, title: 'Fuck' } }), { columns: 100, rows: 10 });
+  const compactReplacement = compact.find('Duck');
+  assert.equal(compact.cell(compactReplacement.x, compactReplacement.y).fg, theme.colors.censoredWord);
+
+  const naturalWord = render(baseState({ trackInfo: { ...TRACK, title: 'Duck' } }));
+  const naturalDuck = naturalWord.find('Duck');
+  assert.equal(naturalWord.cell(naturalDuck.x, naturalDuck.y).fg, theme.colors.track);
 });
 
 test('draws five dBFS-scaled band rows with spaced chunky blocks and held-peak glyphs', () => {

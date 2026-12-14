@@ -9,6 +9,7 @@ export const theme = {
     peakMarker: '#f0f0eb',
     peak: '#d96565',
     error: '#d96565',
+    censoredWord: '#c98282',
     controls: '#d9dedb',
     status: '#c9cecb',
     panelBorder: '#8a8e8f',
