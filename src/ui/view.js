@@ -1,4 +1,4 @@
-import { drawShader, rgb, split, text, widthOf } from 'tui';
+import { createCanvas, drawCanvas, drawShader, rgb, split, text, widthOf } from 'tui';
 import {
   getMeterState,
   LEVEL_FLOOR_DB,
@@ -22,6 +22,8 @@ const METER_PANEL_ROWS = 12;
 const TRACK_PANEL_ROWS = 9;
 const CONTROLS_ROWS = 3;
 const METER_GAP_ROWS = 1;
+const MAX_SPECTRUM_RIDGES = 28;
+const spectrumCanvas = createCanvas('braille');
 
 function inset(rect, columns, rows = 0) {
   return {
@@ -331,25 +333,92 @@ function themeRgb(color) {
   return rgb(((value >> 16) & 0xff) / 255, ((value >> 8) & 0xff) / 255, (value & 0xff) / 255);
 }
 
-function drawSpectrumShader(frame, rect, levels) {
-  const pixelHeight = rect.rows * 2;
-  const baseline = pixelHeight - 1;
-  const amplitude = Math.max(1, pixelHeight - 2);
-  const curve = Array.from({ length: rect.columns }, (_, x) => {
-    const position = rect.columns === 1 ? 0 : (x / (rect.columns - 1)) * (levels.length - 1);
-    const lower = Math.floor(position);
-    const upper = Math.min(levels.length - 1, lower + 1);
-    const mix = position - lower;
-    const level = normalizeLevel(levels[lower]) * (1 - mix) + normalizeLevel(levels[upper]) * mix;
-    return Math.round(baseline - level * amplitude);
+function blendColors(first, second, amount) {
+  const mix = Math.min(1, Math.max(0, amount));
+  const channels = [16, 8, 0].map((shift) => {
+    const start = (first >> shift) & 0xff;
+    const end = (second >> shift) & 0xff;
+    return Math.round(start * (1 - mix) + end * mix);
   });
-  const line = themeRgb(theme.colors.spectrum);
-  const background = themeRgb(theme.colors.spectrumBackground);
+  return (channels[0] << 16) | (channels[1] << 8) | channels[2];
+}
 
-  drawShader(frame, rect, (x, y) => {
-    const lineTop = Math.max(0, Math.min(pixelHeight - 2, Math.round(curve[x] - 0.5)));
-    return y === lineTop || y === lineTop + 1 ? line : background;
+function spectrumColor(depth, position, palette) {
+  const frequencyColor = blendColors(palette.low, palette.high, position);
+  return blendColors(frequencyColor, palette.far, Math.min(1, depth) ** 0.8);
+}
+
+function spectrumLevel(levels, position) {
+  if (!levels.length) return 0;
+  const at = position * (levels.length - 1);
+  const lower = Math.floor(at);
+  const upper = Math.min(levels.length - 1, lower + 1);
+  const mix = at - lower;
+  return normalizeLevel(levels[lower]) * (1 - mix) + normalizeLevel(levels[upper]) * mix;
+}
+
+function drawSpectrumRidgeline(frame, rect, state, levels, peaks) {
+  const background = themeRgb(theme.colors.spectrumBackground);
+  const palette = {
+    low: themeRgb(theme.colors.spectrum),
+    high: themeRgb(theme.colors.spectrumHigh),
+    far: themeRgb(theme.colors.spectrumDistant),
+    accent: themeRgb(theme.colors.spectrumAccent),
+  };
+  drawShader(frame, rect, () => background);
+  spectrumCanvas.resize(rect.columns, rect.rows);
+
+  const history = Array.isArray(state.spectrumHistory) && state.spectrumHistory.length
+    ? state.spectrumHistory.slice(-MAX_SPECTRUM_RIDGES)
+    : [levels];
+  const width = spectrumCanvas.width;
+  const height = spectrumCanvas.height;
+  if (width < 2 || height < 2) return;
+
+  const horizon = new Float64Array(width).fill(height);
+  const front = height - 2;
+  const back = height * 0.18;
+  const phase = Math.min(1, Math.max(0, Number(state.spectrumHistoryPhase) || 0));
+
+  history.slice().reverse().forEach((bands, ridge) => {
+    const age = ridge + phase;
+    const depth = age / MAX_SPECTRUM_RIDGES;
+    const perspective = (1 - 1 / (1 + 0.6 * depth)) / (1 - 1 / 1.6);
+    const base = front - (front - back) * perspective;
+    const size = 1 / (1 + 0.7 * depth);
+    const halfWidth = width * 0.485 * size;
+    const left = Math.max(0, Math.ceil(width / 2 - halfWidth));
+    const right = Math.min(width - 1, Math.floor(width / 2 + halfWidth));
+    const arrive = Math.min(1, age / 1.2);
+    const leave = Math.min(1, (1 - depth) * 9);
+    const envelope = arrive * arrive * (3 - 2 * arrive) * leave;
+    const tall = height * 0.48 * size * envelope;
+    let previousY = null;
+
+    for (let x = left; x <= right; x++) {
+      const position = (x - left) / Math.max(1, right - left);
+      const y = Math.round(base - spectrumLevel(bands, position) * tall);
+      const peak = ridge === 0 && peaks.length
+        ? normalizeLevel(peaks[Math.round(position * (peaks.length - 1))]?.level)
+        : 0;
+      const color = peak >= 0.8 ? palette.accent : spectrumColor(depth, position, palette);
+
+      if (previousY !== null) {
+        const steps = Math.max(1, Math.abs(y - previousY));
+        for (let step = 0; step <= steps; step++) {
+          const dotY = Math.round(previousY + ((y - previousY) * step) / steps);
+          if (dotY >= 0 && dotY < horizon[x]) spectrumCanvas.set(x, dotY, color);
+        }
+      } else if (y >= 0 && y < horizon[x]) {
+        spectrumCanvas.set(x, y, color);
+      }
+
+      if (y >= 0) horizon[x] = Math.min(horizon[x], y);
+      previousY = y;
+    }
   });
+
+  drawCanvas(frame, rect, spectrumCanvas);
 }
 
 export function drawSpectrumAnalyzer(frame, rect, state) {
@@ -368,7 +437,7 @@ export function drawSpectrumAnalyzer(frame, rect, state) {
   }
   if (levels.length === 0 || rect.columns < 1 || rect.rows < 1) return;
 
-  drawSpectrumShader(frame, rect, levels);
+  drawSpectrumRidgeline(frame, rect, state, levels, peaks);
 }
 
 function drawSpectrumPanel(frame, rect, state) {

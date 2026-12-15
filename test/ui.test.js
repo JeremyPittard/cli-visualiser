@@ -144,27 +144,36 @@ test('colors meter zones, empty cells, and peak markers from the theme', () => {
   assert.equal(marker.cell(markerX, markerRow).fg, theme.colors.peakMarker);
 });
 
-test('draws a two-pixel spectrum shader with controllable background', () => {
+test('draws a Braille spectrum ridgeline with depth fade and peak accents', () => {
   const previous = { ...theme.colors };
-  Object.assign(theme.colors, { spectrum: '#ffffff', spectrumBackground: '#000000' });
+  Object.assign(theme.colors, {
+    spectrum: '#00ffff',
+    spectrumHigh: '#ff00ff',
+    spectrumDistant: '#555555',
+    spectrumAccent: '#ff0000',
+    spectrumBackground: '#000000',
+  });
   try {
+    const levels = Array(24).fill(0.5);
     const app = createTestApp({
       columns: 40,
       rows: 6,
       view: (frame) => drawSpectrumAnalyzer(frame, frame.rect, {
-        levels: Array(24).fill(0.5),
-        peaks: [],
+        levels,
+        peaks: Array(24).fill({ level: 0.9 }),
+        spectrumHistory: Array.from({ length: 20 }, (_, index) => Array(24).fill(index / 20)),
         signalDetected: true,
         captureError: null,
       }),
     });
     const screen = app.screen();
+    const cells = screen.flatMap((line, y) => [...line].map((glyph, x) => ({ glyph, cell: app.cell(x, y) })));
 
-    assert.ok(screen.every((line) => line.length === 40 && [...line].every((glyph) => glyph === '▀')));
+    const ridgeCells = cells.filter(({ glyph }) => /[\u2800-\u28ff]/u.test(glyph));
+    assert.ok(ridgeCells.length > 0);
+    assert.ok(new Set(ridgeCells.map(({ cell }) => cell.fg)).size >= 3);
+    assert.ok(cells.some(({ cell }) => cell.fg === '#ff0000'));
     assert.equal(app.cell(0, 0).bg, '#000000');
-    const trace = app.cell(10, 3);
-    assert.equal(trace.fg, '#ffffff');
-    assert.equal(trace.bg, '#ffffff');
   } finally {
     Object.assign(theme.colors, previous);
   }

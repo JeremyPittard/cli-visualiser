@@ -1,32 +1,36 @@
-import { matchesShortcut, runApp } from 'tui';
-import { startSystemAudio } from './audio.js';
+import { matchesShortcut, runApp } from "tui";
+import { startSystemAudio } from "./audio.js";
 import {
   SOUND_THRESHOLD,
   createPlaybackPositionEstimator,
   smoothLevels,
   updatePeakHold,
-} from './view-model.js';
-import { readNowPlaying, sendMediaControl } from './windows-media.js';
-import { drawApp } from './ui/view.js';
+} from "./view-model.js";
+import { readNowPlaying, sendMediaControl } from "./windows-media.js";
+import { drawApp } from "./ui/view.js";
 
 const TRACK_INFO_FIELDS = [
-  'title',
-  'artist',
-  'album',
-  'playback',
-  'genre',
-  'position',
-  'duration',
-  'trackNumber',
-  'albumTrackCount',
-  'app',
+  "title",
+  "artist",
+  "album",
+  "playback",
+  "genre",
+  "position",
+  "duration",
+  "trackNumber",
+  "albumTrackCount",
+  "app",
 ];
 
 const estimatePlaybackPosition = createPlaybackPositionEstimator();
-const demo = process.argv.includes('--demo');
+const SPECTRUM_HISTORY_INTERVAL_MS = 512;
+const SPECTRUM_HISTORY_LIMIT = 28;
+const spectrumHistory = [];
+let lastSpectrumSampleAt = -Infinity;
+const demo = process.argv.includes("--demo");
 const state = {
   demo,
-  trackText: '',
+  trackText: "",
   trackInfo: null,
   controlsText: null,
   levels: Array(24).fill(0),
@@ -59,7 +63,8 @@ function shutdown() {
 function runMediaControl(action) {
   if (demo) return;
   sendMediaControl(action).catch(() => {
-    state.controlsText = 'Media control failed • Space play/pause • N next • B previous • Q quit';
+    state.controlsText =
+      "Media control failed • Space play/pause • N next • B previous • Q quit";
     app?.redraw();
   });
 }
@@ -76,12 +81,15 @@ function refreshNowPlaying() {
   let trackText;
   try {
     currentTrack = estimatePlaybackPosition(readNowPlaying(), Date.now());
-    trackText = currentTrack ? '' : 'No Windows media session';
+    trackText = currentTrack ? "" : "No Windows media session";
   } catch {
     estimatePlaybackPosition(null, Date.now());
-    trackText = 'Windows Now Playing unavailable';
+    trackText = "Windows Now Playing unavailable";
   }
-  if (trackText !== state.trackText || hasTrackInfoChanged(currentTrack, state.trackInfo)) {
+  if (
+    trackText !== state.trackText ||
+    hasTrackInfoChanged(currentTrack, state.trackInfo)
+  ) {
     state.trackText = trackText;
     state.trackInfo = currentTrack;
     app?.redraw();
@@ -91,14 +99,18 @@ function refreshNowPlaying() {
 function demoLevels(frame) {
   const elapsedFrames = frame.time / 33;
   return Array.from({ length: 24 }, (_, index) => {
-    const envelope = Math.max(0, Math.sin(index * 0.21 + elapsedFrames * 0.045));
+    const envelope = Math.max(
+      0,
+      Math.sin(index * 0.21 + elapsedFrames * 0.045),
+    );
     const ripple = 0.65 + 0.35 * Math.sin(index * 0.61 - elapsedFrames * 0.08);
     return Math.min(1, envelope * ripple);
   });
 }
 
 function view(frame) {
-  const fresh = latestFrame && Date.now() - latestFrame.at < 300;
+  const now = Date.now();
+  const fresh = latestFrame && now - latestFrame.at < 300;
   const targetBands = demo
     ? demoLevels(frame)
     : fresh && latestFrame.rms > 0.005
@@ -106,39 +118,52 @@ function view(frame) {
       : Array(24).fill(0);
 
   displayedBands = smoothLevels(displayedBands, targetBands);
-  peakBands = updatePeakHold(peakBands, displayedBands, Date.now());
-  state.signalDetected = displayedBands.some((level) => level >= SOUND_THRESHOLD);
+  peakBands = updatePeakHold(peakBands, displayedBands, now);
+  state.signalDetected = displayedBands.some(
+    (level) => level >= SOUND_THRESHOLD,
+  );
   state.levels = displayedBands;
   state.peaks = peakBands;
+  if (now - lastSpectrumSampleAt >= SPECTRUM_HISTORY_INTERVAL_MS) {
+    spectrumHistory.push([...displayedBands]);
+    if (spectrumHistory.length > SPECTRUM_HISTORY_LIMIT)
+      spectrumHistory.shift();
+    lastSpectrumSampleAt = now;
+  }
+  state.spectrumHistory = spectrumHistory;
+  state.spectrumHistoryPhase = Math.min(
+    1,
+    (now - lastSpectrumSampleAt) / SPECTRUM_HISTORY_INTERVAL_MS,
+  );
   drawApp(frame, state);
 }
 
 function keys(key) {
   if (
-    matchesShortcut(key, 'q') ||
-    matchesShortcut(key, 'escape') ||
-    matchesShortcut(key, 'ctrl+c')
+    matchesShortcut(key, "q") ||
+    matchesShortcut(key, "escape") ||
+    matchesShortcut(key, "ctrl+c")
   ) {
     shutdown();
     return true;
   }
-  if (matchesShortcut(key, 'space')) {
-    runMediaControl('playPause');
+  if (matchesShortcut(key, "space")) {
+    runMediaControl("playPause");
     return true;
   }
-  if (matchesShortcut(key, 'n')) {
-    runMediaControl('next');
+  if (matchesShortcut(key, "n")) {
+    runMediaControl("next");
     return true;
   }
-  if (matchesShortcut(key, 'b')) {
-    runMediaControl('previous');
+  if (matchesShortcut(key, "b")) {
+    runMediaControl("previous");
     return true;
   }
   return false;
 }
 
 if (demo) {
-  state.trackText = 'Synthetic demo audio\nDemo artist\nDemo album';
+  state.trackText = "Synthetic demo audio\nDemo artist\nDemo album";
 } else {
   stopCapture = startSystemAudio(
     (frame) => {
@@ -155,7 +180,7 @@ if (demo) {
 }
 
 app = runApp({
-  colors: 'truecolor',
+  colors: "truecolor",
   fps: 30,
   view,
   keys,

@@ -17,7 +17,10 @@ export const theme = {
     axis: '#d9dedb',
     bandLabel: '#e1e2dc',
     meterEmpty: 'default',
-    spectrum: '#e8e8e0',
+    spectrum: '#79d9cc',
+    spectrumHigh: '#c48fe8',
+    spectrumDistant: '#47536f',
+    spectrumAccent: '#ffb454',
     spectrumBackground: '#000000',
   },
 };
