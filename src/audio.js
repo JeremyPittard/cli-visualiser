@@ -50,10 +50,14 @@ export class SpectrumAnalyzer {
 
   #analyzeFrame() {
     let energy = 0;
+    let leftEnergy = 0;
+    let rightEnergy = 0;
     for (let i = 0; i < FFT_SIZE; i++) {
       const left = this.#pendingLeft[i];
       const right = this.#pendingRight[i];
       energy += (left * left + right * right) / 2;
+      leftEnergy += left * left;
+      rightEnergy += right * right;
       this.#leftLevels[i] = left * this.#window[i];
       this.#rightLevels[i] = right * this.#window[i];
     }
@@ -62,7 +66,8 @@ export class SpectrumAnalyzer {
     this.#fft.realTransform(this.#leftSpectrum, this.#leftLevels);
     this.#fft.realTransform(this.#rightSpectrum, this.#rightLevels);
     const bands = getBandLevels([this.#leftSpectrum, this.#rightSpectrum], FFT_SIZE, BAND_COUNT, this.#windowSum);
-    return { rms, bands };
+    const oscilloscopeSamples = Float32Array.from(leftEnergy >= rightEnergy ? this.#pendingLeft : this.#pendingRight);
+    return { rms, bands, oscilloscopeSamples };
   }
 }
 

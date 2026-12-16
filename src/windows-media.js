@@ -51,12 +51,25 @@ export function sendMediaControl(action) {
       script,
       '-Action',
       command,
-    ], { windowsHide: true, stdio: 'ignore' });
+    ], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', (chunk) => { stdout = `${stdout}${chunk}`.slice(-2000); });
+    child.stderr.on('data', (chunk) => { stderr = `${stderr}${chunk}`.slice(-2000); });
 
-    child.once('error', reject);
-    child.once('exit', (code) => {
-      if (code === 0) resolve();
-      else reject(new Error(`Windows media key command exited with code ${code}`));
+    child.once('error', (error) => {
+      reject(new Error(`Could not start PowerShell: ${error.message}`, { cause: error }));
+    });
+    child.once('close', (code, signal) => {
+      if (code === 0) {
+        resolve();
+        return;
+      }
+      const details = (stderr || stdout).trim();
+      const status = signal ? `signal ${signal}` : `exit code ${code}`;
+      reject(new Error(`Windows media key command failed (${status})${details ? `: ${details}` : ''}`));
     });
   });
 }

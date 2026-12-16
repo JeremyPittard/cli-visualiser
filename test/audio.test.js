@@ -18,6 +18,8 @@ test('silence produces zero spectrum levels', () => {
   assert.equal(frames.length, 1);
   assert.equal(frames[0].rms, 0);
   assert.ok(frames[0].bands.every((level) => level === 0));
+  assert.equal(frames[0].oscilloscopeSamples.length, 2048);
+  assert.ok(frames[0].oscilloscopeSamples.every((sample) => sample === 0));
 });
 
 test('audio tone produces a frequency-dependent spectrum', () => {
@@ -26,6 +28,8 @@ test('audio tone produces a frequency-dependent spectrum', () => {
   assert.ok(frame.rms > 0.1);
   assert.equal(frame.bands.length, 24);
   assert.ok(Math.max(...frame.bands) > 0);
+  assert.equal(frame.oscilloscopeSamples.length, 2048);
+  assert.ok(Math.max(...frame.oscilloscopeSamples) > 0.1);
   assert.ok(frame.bands[0] < Math.max(...frame.bands));
 });
 
@@ -40,6 +44,7 @@ test('stereo analysis keeps phase-opposed channel audio', () => {
   const [frame] = new SpectrumAnalyzer().pushPcm16(buffer);
   assert.ok(frame.rms > 0.1);
   assert.ok(Math.max(...frame.bands) > 0);
+  assert.ok(Math.max(...frame.oscilloscopeSamples) > 0.1);
 });
 
 test('spectrum levels preserve differences between quiet and loud audio', () => {

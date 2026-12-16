@@ -34,28 +34,19 @@ npm test
 | `Space` | Play or pause current media |
 | `N` | Next track |
 | `B` | Previous track |
+| `Ctrl+P` or `/` | Open settings palette |
 | `Q`, `Esc`, `Ctrl+C` | Quit |
 
 Media controls are inactive in demo mode.
 
-## Configuration
+## Settings
 
-Edit [`config.json`](config.json) and restart the app to apply changes.
+Open the settings palette with `Ctrl+P` or `/`. Left/Right cycles censored-word substitutions and the current animation; Enter toggles censorship or opens a searchable animation list. The top-level palette also shows a faded `Send to playlist (coming soon)` item. Changes apply immediately and persist across launches.
 
-```json
-{
-  "useCensoredWordList": true,
-  "layout": "peak-archive",
-  "censoredWords": {
-    "word": "replacement"
-  }
-}
-```
+Settings are saved in `%APPDATA%\tidal-spectrum-tui\settings.json`. A new install defaults to the `ridges` animation with censored-word substitutions enabled. The replacement word list remains built in; the palette does not edit it.
 
-- `useCensoredWordList`: enables or disables substitutions in displayed track, artist, and album text. Defaults to `true`.
-- `censoredWords`: maps whole words to replacement text. Matching ignores case and preserves uppercase/title case where possible.
-- `layout`: selects meter layout. Currently supports `"peak-archive"`.
+## Ridges animation
 
-## Layout
+`ridges` animation shows a five-band spectral peak meter with a calibrated `-66` to `-18 dBFS` scale, Now Playing details (including genre and playback progress when Windows provides them), a 24-band spectrum analyzer (40 Hz–16 kHz), and controls. Playback progress interpolates between SMTC timeline updates while status is `PLAYING`, and resyncs on timeline changes, seeks, or pause. Codec, bitrate, file path, clipping, and source channel labels are omitted because current inputs do not provide reliable values.
 
-`peak-archive` layout shows a five-band spectral peak meter with a calibrated `-66` to `-18 dBFS` scale, Now Playing details (including genre and playback progress when Windows provides them), a 24-band spectrum analyzer (40 Hz–16 kHz), and controls. Playback progress interpolates between SMTC timeline updates while status is `PLAYING`, and resyncs on timeline changes, seeks, or pause. Codec, bitrate, file path, clipping, and source channel labels are omitted because current inputs do not provide reliable values. Change palette in [`src/ui/theme.js`](src/ui/theme.js); all UI colors come from that theme.
+`oscilloscope` animation draws a single live trace from raw audio samples in the spectrum panel. Change colors in [`src/ui/theme.js`](src/ui/theme.js); both animations use that theme.

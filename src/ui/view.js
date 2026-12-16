@@ -9,7 +9,7 @@ import {
   SOUND_THRESHOLD,
 } from '../view-model.js';
 import { theme } from './theme.js';
-import { config } from '../config.js';
+import { settings } from '../settings.js';
 import { replaceWords, replaceWordsWithSegments } from './word-replacements.js';
 
 const PEAK_BANDS = ['LOW', 'LOW-MID', 'MID', 'HIGH-MID', 'HIGH'];
@@ -24,6 +24,7 @@ const CONTROLS_ROWS = 3;
 const METER_GAP_ROWS = 1;
 const MAX_SPECTRUM_RIDGES = 28;
 const spectrumCanvas = createCanvas('braille');
+const oscilloscopeCanvas = createCanvas('braille');
 
 function inset(rect, columns, rows = 0) {
   return {
@@ -35,11 +36,11 @@ function inset(rect, columns, rows = 0) {
 }
 
 function display(value) {
-  return config.useCensoredWordList ? replaceWords(String(value)) : String(value);
+  return settings.useCensoredWordList ? replaceWords(String(value)) : String(value);
 }
 
 function drawDisplayText(frame, rect, x, y, value, style = theme.colors.track) {
-  const segments = config.useCensoredWordList
+  const segments = settings.useCensoredWordList
     ? replaceWordsWithSegments(String(value))
     : [{ text: String(value), replaced: false }];
   let column = x;
@@ -147,7 +148,7 @@ function drawHeader(frame, rect, state, trackPanelVisible) {
     : `[track: ${display(summary)}]`;
   const header = joinFitting([
     { text: '[tidal-spectrum]', priority: 5 },
-    { text: '[layout: peak-archive]', priority: 2 },
+    { text: `[animation: ${settings.animation}]`, priority: 2 },
     { text: track, priority: 4 },
     { text: `[${frame.rect.columns}x${frame.rect.rows}]`, priority: 1 },
     { text: `[${formatClock()}]`, priority: 3 },
@@ -421,9 +422,53 @@ function drawSpectrumRidgeline(frame, rect, state, levels, peaks) {
   drawCanvas(frame, rect, spectrumCanvas);
 }
 
+function drawOscilloscope(frame, rect, samples) {
+  const background = themeRgb(theme.colors.spectrumBackground);
+  const color = themeRgb(theme.colors.spectrum);
+  drawShader(frame, rect, () => background);
+  oscilloscopeCanvas.resize(rect.columns, rect.rows);
+  oscilloscopeCanvas.clear();
+
+  const width = oscilloscopeCanvas.width;
+  const height = oscilloscopeCanvas.height;
+  if (width < 2 || height < 1) return;
+
+  const values = ArrayBuffer.isView(samples) || Array.isArray(samples) ? samples : [];
+  const baseline = (height - 1) / 2;
+  let previous = null;
+
+  for (let x = 0; x < width; x++) {
+    const sampleIndex = values.length < 2 ? 0 : Math.round((x * (values.length - 1)) / (width - 1));
+    const raw = Number(values[sampleIndex] ?? 0);
+    const sample = Number.isFinite(raw) ? Math.min(1, Math.max(-1, raw)) : 0;
+    const y = Math.round(baseline - sample * baseline);
+
+    if (previous) {
+      const steps = Math.max(1, x - previous.x, Math.abs(y - previous.y));
+      for (let step = 0; step <= steps; step++) {
+        const dotX = Math.round(previous.x + ((x - previous.x) * step) / steps);
+        const dotY = Math.round(previous.y + ((y - previous.y) * step) / steps);
+        if (dotX >= 0 && dotX < width && dotY >= 0 && dotY < height) {
+          oscilloscopeCanvas.set(dotX, dotY, color);
+        }
+      }
+    } else if (y >= 0 && y < height) {
+      oscilloscopeCanvas.set(x, y, color);
+    }
+    previous = { x, y };
+  }
+
+  drawCanvas(frame, rect, oscilloscopeCanvas);
+}
+
 export function drawSpectrumAnalyzer(frame, rect, state) {
   if (state.captureError) {
     centeredText(frame, rect, `Audio capture unavailable\n${state.captureError}`, { fg: theme.colors.error });
+    return;
+  }
+
+  if (settings.animation === 'oscilloscope') {
+    drawOscilloscope(frame, rect, state.oscilloscopeSamples);
     return;
   }
 
@@ -447,8 +492,8 @@ function drawSpectrumPanel(frame, rect, state) {
 
 function drawControls(frame, rect, state) {
   const keys = state.controlsText || (state.demo
-    ? 'DEMO • SYNTHETIC AUDIO • [Q] Quit'
-    : '[SPACE] Play/Pause   [N] Next   [B] Previous   [Q] Quit');
+    ? 'DEMO • SYNTHETIC AUDIO • [CTRL+P] Settings • [Q] Quit'
+    : '[SPACE] Play/Pause   [N] Next   [B] Previous   [CTRL+P] Settings   [Q] Quit');
 
   if (rect.rows === 1) {
     text(frame, rect.x + 1, rect.y, keys, { fg: theme.colors.controls }, rect);
@@ -468,7 +513,7 @@ function drawControls(frame, rect, state) {
   }
 }
 
-function drawPeakArchiveLayout(frame, state) {
+function drawAppLayout(frame, state) {
   const rows = frame.rect.rows;
 
   if (rows < 14) {
@@ -496,12 +541,6 @@ function drawPeakArchiveLayout(frame, state) {
   drawControls(frame, controls, state);
 }
 
-const APP_LAYOUTS = {
-  'peak-archive': drawPeakArchiveLayout,
-};
-
-export { drawPeakArchiveLayout };
-
 export function drawApp(frame, state) {
-  APP_LAYOUTS[config.layout](frame, state);
+  drawAppLayout(frame, state);
 }

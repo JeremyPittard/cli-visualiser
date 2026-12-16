@@ -1,4 +1,11 @@
-import { config } from '../config.js';
+export const CENSORED_WORDS = Object.freeze({
+  fuck: 'duck',
+  fucking: 'ducking',
+  fucked: 'ducked',
+  cunt: 'C Bomb',
+  bastard: 'bazza',
+  bastards: 'bazzas',
+});
 
 function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -16,7 +23,7 @@ function matchCase(replacement, matchedWord) {
   return replacement;
 }
 
-export function replaceWordsWithSegments(value, replacements = config.censoredWords) {
+export function replaceWordsWithSegments(value, replacements = CENSORED_WORDS) {
   const text = String(value);
   const entries = Object.entries(replacements)
     .filter(([word, replacement]) => word && typeof replacement === "string")
@@ -50,7 +57,7 @@ export function replaceWordsWithSegments(value, replacements = config.censoredWo
   return segments;
 }
 
-export function replaceWords(value, replacements = config.censoredWords) {
+export function replaceWords(value, replacements = CENSORED_WORDS) {
   return replaceWordsWithSegments(value, replacements)
     .map(({ text }) => text)
     .join("");

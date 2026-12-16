@@ -4,6 +4,8 @@ param(
   [string] $Action
 )
 
+$ErrorActionPreference = 'Stop'
+
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
@@ -27,4 +29,9 @@ $keys = @{
   Previous = 0xB1
 }
 
-[MediaKeySender]::Send([byte] $keys[$Action])
+try {
+  [MediaKeySender]::Send([byte] $keys[$Action])
+} catch {
+  [Console]::Error.WriteLine($_.Exception.Message)
+  exit 1
+}

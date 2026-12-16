@@ -1,4 +1,5 @@
 import { matchesShortcut, runApp } from "tui";
+import { applyPaletteSelection, settingsStore } from "./settings.js";
 import { startSystemAudio } from "./audio.js";
 import {
   SOUND_THRESHOLD,
@@ -8,6 +9,7 @@ import {
 } from "./view-model.js";
 import { readNowPlaying, sendMediaControl } from "./windows-media.js";
 import { drawApp } from "./ui/view.js";
+import { createSettingsPalette } from "./ui/settings-palette.js";
 
 const TRACK_INFO_FIELDS = [
   "title",
@@ -26,6 +28,7 @@ const estimatePlaybackPosition = createPlaybackPositionEstimator();
 const SPECTRUM_HISTORY_INTERVAL_MS = 512;
 const SPECTRUM_HISTORY_LIMIT = 28;
 const spectrumHistory = [];
+const SILENT_OSCILLOSCOPE_SAMPLES = new Float32Array(2048);
 let lastSpectrumSampleAt = -Infinity;
 const demo = process.argv.includes("--demo");
 const state = {
@@ -46,6 +49,17 @@ let nowPlayingTimer;
 let app;
 let stopped = false;
 
+const settingsPalette = createSettingsPalette((selection) => {
+  const result = applyPaletteSelection(selection);
+  state.controlsText = result.saved
+    ? null
+    : "Preferences not saved • current change is session-only";
+  app?.redraw();
+});
+if (settingsStore.loadError) {
+  state.controlsText = "Settings unreadable • using defaults";
+}
+
 function cleanup() {
   if (stopped) return;
   stopped = true;
@@ -62,9 +76,9 @@ function shutdown() {
 
 function runMediaControl(action) {
   if (demo) return;
-  sendMediaControl(action).catch(() => {
-    state.controlsText =
-      "Media control failed • Space play/pause • N next • B previous • Q quit";
+  sendMediaControl(action).catch((error) => {
+    const detail = error instanceof Error ? error.message : String(error);
+    state.controlsText = `Media control failed: ${detail.slice(0, 88)}`;
     app?.redraw();
   });
 }
@@ -108,6 +122,15 @@ function demoLevels(frame) {
   });
 }
 
+function demoOscilloscopeSamples(frame) {
+  const phase = frame.time / 1000;
+  return Array.from({ length: 512 }, (_, index) => {
+    const angle = (index / 512) * Math.PI * 2;
+    const envelope = 0.35 + 0.65 * Math.max(0, Math.sin(angle * 0.4 + phase));
+    return Math.sin(angle * 8 + phase * 12) * envelope;
+  });
+}
+
 function view(frame) {
   const now = Date.now();
   const fresh = latestFrame && now - latestFrame.at < 300;
@@ -124,6 +147,11 @@ function view(frame) {
   );
   state.levels = displayedBands;
   state.peaks = peakBands;
+  state.oscilloscopeSamples = demo
+    ? demoOscilloscopeSamples(frame)
+    : fresh
+      ? latestFrame.oscilloscopeSamples
+      : SILENT_OSCILLOSCOPE_SAMPLES;
   if (now - lastSpectrumSampleAt >= SPECTRUM_HISTORY_INTERVAL_MS) {
     spectrumHistory.push([...displayedBands]);
     if (spectrumHistory.length > SPECTRUM_HISTORY_LIMIT)
@@ -136,9 +164,14 @@ function view(frame) {
     (now - lastSpectrumSampleAt) / SPECTRUM_HISTORY_INTERVAL_MS,
   );
   drawApp(frame, state);
+  settingsPalette.draw(frame);
 }
 
 function keys(key) {
+  if (settingsPalette.handleShortcut(key)) {
+    app?.redraw();
+    return true;
+  }
   if (
     matchesShortcut(key, "q") ||
     matchesShortcut(key, "escape") ||

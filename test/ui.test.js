@@ -3,8 +3,14 @@ import assert from 'node:assert/strict';
 import { createTestApp } from 'tui';
 import * as view from '../src/ui/view.js';
 import { theme } from '../src/ui/theme.js';
+import { settings } from '../src/settings.js';
 
 const { drawApp, drawSpectrumAnalyzer } = view;
+
+test.beforeEach(() => {
+  settings.animation = 'ridges';
+  settings.useCensoredWordList = true;
+});
 
 const TRACK = {
   title: 'Nightwalker',
@@ -44,7 +50,7 @@ test('draws bracketed header, rule, and adjacent panels in design order', () => 
   const screen = app.screen();
   const joined = screen.join('\n');
 
-  assert.match(screen[0], /^\[tidal-spectrum\] \[layout: peak-archive\] \[track: NOW PLAYING\] \[100x34\] \[\d{2}:\d{2}:\d{2}\]/);
+  assert.match(screen[0], /^\[tidal-spectrum\] \[animation: ridges\] \[track: NOW PLAYING\] \[100x34\] \[\d{2}:\d{2}:\d{2}\]/);
   assert.match(screen[1], /^─+$/);
 
   const meter = app.find('SPECTRAL PEAK METER (dBFS)');
@@ -99,6 +105,13 @@ test('replaces configured words in displayed track metadata', () => {
   const naturalWord = render(baseState({ trackInfo: { ...TRACK, title: 'Duck' } }));
   const naturalDuck = naturalWord.find('Duck');
   assert.equal(naturalWord.cell(naturalDuck.x, naturalDuck.y).fg, theme.colors.track);
+});
+
+test('applies censorship toggle to metadata rendering immediately', () => {
+  settings.useCensoredWordList = false;
+  const screen = render(baseState({ trackInfo: { ...TRACK, title: 'Fuck' } })).screen().join('\n');
+  assert.match(screen, /Fuck/);
+  assert.doesNotMatch(screen, /Duck/);
 });
 
 test('draws five dBFS-scaled band rows with spaced chunky blocks and held-peak glyphs', () => {
@@ -179,6 +192,31 @@ test('draws a Braille spectrum ridgeline with depth fade and peak accents', () =
   }
 });
 
+test('draws a single-line oscilloscope trace from raw samples using the spectrum theme', () => {
+  settings.animation = 'oscilloscope';
+  const previous = theme.colors.spectrum;
+  theme.colors.spectrum = '#00ffff';
+  try {
+    const app = createTestApp({
+      columns: 40,
+      rows: 6,
+      view: (frame) => drawSpectrumAnalyzer(frame, frame.rect, {
+        levels: Array(24).fill(0.5),
+        peaks: [],
+        oscilloscopeSamples: Array.from({ length: 256 }, (_, index) => Math.sin(index / 8)),
+        signalDetected: true,
+        captureError: null,
+      }),
+    });
+    const cells = app.screen().flatMap((line, y) => [...line].map((glyph, x) => ({ glyph, cell: app.cell(x, y) })));
+    assert.ok(cells.some(({ glyph }) => /[\u2800-\u28ff]/u.test(glyph)));
+    assert.ok(cells.some(({ cell }) => cell.fg === '#00ffff'));
+    assert.equal(app.cell(0, 0).bg, '#000000');
+  } finally {
+    theme.colors.spectrum = previous;
+  }
+});
+
 test('shows idle animation when audio is silent and capture errors when unavailable', () => {
   const idle = render(baseState({ levels: [], peaks: [], signalDetected: false })).screen().join('\n');
   assert.match(idle, /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/u);
@@ -212,9 +250,9 @@ test('drops optional header items without clipping brackets on smaller terminals
   assert.ok(compact.screen().every((line) => line.length <= 24));
 });
 
-test('exports peak-archive layout without obsolete meters', () => {
-  assert.equal(typeof view.drawPeakArchiveLayout, 'function');
-  for (const name of ['drawVuMeter', 'drawEcgMeter', 'drawPeakMeter', 'drawPeakArchiveMeter']) {
+test('exports app rendering without obsolete meters', () => {
+  assert.equal(typeof view.drawApp, 'function');
+  for (const name of ['drawVuMeter', 'drawEcgMeter', 'drawPeakMeter', 'drawRidgesLayout']) {
     assert.equal(name in view, false);
   }
 });
