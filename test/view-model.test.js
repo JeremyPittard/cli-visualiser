@@ -1,6 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getMeterState, getVuMeterState, renderBars, renderLoadingAnimation, smoothLevels, updatePeakHold } from '../src/view-model.js';
+import * as viewModel from '../src/view-model.js';
+const { createPlaybackPositionEstimator, getMeterState, levelToDb, renderLoadingAnimation, smoothLevels, updatePeakHold } = viewModel;
+
+test('advances stale SMTC playback positions, freezes on pause, and resyncs on seeks', () => {
+  const estimate = createPlaybackPositionEstimator();
+  const track = { app: 'player.exe', title: 'Song', artist: 'Artist', album: 'Album', duration: 100, position: 12, playback: 'PLAYING' };
+
+  assert.equal(estimate(track, 1_000).position, 12);
+  assert.equal(estimate(track, 2_000).position, 13);
+  assert.equal(estimate(track, 3_000).position, 14);
+  assert.equal(estimate({ ...track, playback: 'PAUSED' }, 3_000).position, 14);
+  assert.equal(estimate({ ...track, playback: 'PAUSED' }, 4_000).position, 14);
+  assert.equal(estimate(track, 5_000).position, 14);
+  assert.equal(estimate(track, 6_000).position, 15);
+  assert.equal(estimate({ ...track, position: 40 }, 7_000).position, 40);
+  assert.equal(estimate({ ...track, position: 99 }, 8_000).position, 99);
+  assert.equal(estimate({ ...track, position: 99 }, 10_000).position, 100);
+  assert.equal(estimate({ ...track, position: null }, 11_000).position, null);
+});
 
 test('shows no-sound state when input is absent or below threshold', () => {
   assert.deepEqual(getMeterState(null), { detected: false, bars: [] });
@@ -20,20 +38,8 @@ test('keeps meter active for detected band levels', () => {
   });
 });
 
-test('computes a clamped RMS VU level in decibels', () => {
-  assert.deepEqual(getVuMeterState([0, 0]), {
-    detected: false,
-    level: 0,
-    decibels: -36,
-    normalized: 0,
-  });
-
-  const meter = getVuMeterState([0.5, 0.5]);
-  assert.equal(meter.detected, true);
-  assert.equal(meter.level, 0.5);
-  assert.equal(meter.decibels, 20 * Math.log10(0.5));
-  assert.ok(meter.normalized > 0 && meter.normalized < 1);
-  assert.equal(getVuMeterState([1, 1]).normalized, 1);
+test('does not expose VU-only meter calculations', () => {
+  assert.equal('getVuMeterState' in viewModel, false);
 });
 
 test('smooths rising and falling levels instead of snapping', () => {
@@ -54,12 +60,8 @@ test('holds peaks briefly, then lets them fall', () => {
   assert.ok(falling[0].level > 0.2);
 });
 
-test('renders held peaks as distinct markers for the TUI view to color', () => {
-  const output = renderBars([0.2], 3, [{ level: 1 }]);
-  assert.ok(output.includes('▰▰'));
-  assert.ok(!output.includes('{red-fg}'));
-});
-
-test('renders growing bars as separated vertical segments', () => {
-  assert.equal(renderBars([0, 0.5, 1], 3), '      ▄▄\n   ▄▄ ▄▄\n   ▄▄ ▄▄');
+test('maps normalized levels onto the analyzer dBFS scale', () => {
+  assert.equal(levelToDb(0), -Infinity);
+  assert.equal(levelToDb(1), -18);
+  assert.equal(levelToDb(0.5), -42);
 });

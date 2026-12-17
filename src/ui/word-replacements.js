@@ -1,4 +1,11 @@
-import { config } from '../config.js';
+export const CENSORED_WORDS = Object.freeze({
+  fuck: 'duck',
+  fucking: 'ducking',
+  fucked: 'ducked',
+  cunt: 'C Bomb',
+  bastard: 'bazza',
+  bastards: 'bazzas',
+});
 
 function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -16,11 +23,12 @@ function matchCase(replacement, matchedWord) {
   return replacement;
 }
 
-export function replaceWords(value, replacements = config.censoredWords) {
+export function replaceWordsWithSegments(value, replacements = CENSORED_WORDS) {
+  const text = String(value);
   const entries = Object.entries(replacements)
     .filter(([word, replacement]) => word && typeof replacement === "string")
     .sort(([left], [right]) => right.length - left.length);
-  if (!entries.length) return String(value);
+  if (!entries.length) return [{ text, replaced: false }];
 
   const lookup = new Map(
     entries.map(([word, replacement]) => [word.toLowerCase(), replacement]),
@@ -30,9 +38,27 @@ export function replaceWords(value, replacements = config.censoredWords) {
     `(?<![\\p{L}\\p{N}_])(?:${alternatives})(?![\\p{L}\\p{N}_])`,
     "giu",
   );
+  const segments = [];
+  let cursor = 0;
 
-  return String(value).replace(pattern, (match) => {
-    const replacement = lookup.get(match.toLowerCase());
-    return replacement === undefined ? match : matchCase(replacement, match);
-  });
+  for (const match of text.matchAll(pattern)) {
+    const start = match.index;
+    if (start > cursor) segments.push({ text: text.slice(cursor, start), replaced: false });
+
+    const replacement = lookup.get(match[0].toLowerCase());
+    segments.push({
+      text: replacement === undefined ? match[0] : matchCase(replacement, match[0]),
+      replaced: replacement !== undefined,
+    });
+    cursor = start + match[0].length;
+  }
+
+  if (cursor < text.length) segments.push({ text: text.slice(cursor), replaced: false });
+  return segments;
+}
+
+export function replaceWords(value, replacements = CENSORED_WORDS) {
+  return replaceWordsWithSegments(value, replacements)
+    .map(({ text }) => text)
+    .join("");
 }
