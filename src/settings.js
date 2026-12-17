@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path';
 export const DEFAULT_SETTINGS = Object.freeze({
   animation: 'ridges',
   useCensoredWordList: true,
+  defaultPlaylist: null,
 });
 
 const ANIMATIONS = new Set(['ridges', 'oscilloscope']);
@@ -25,6 +26,22 @@ export function getSettingsPath(env = process.env, platform = process.platform, 
 
 function isSettingsObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isDefaultPlaylist(value) {
+  return value === null || (
+    value !== null &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    typeof value.id === 'string' &&
+    value.id.length > 0 &&
+    value.id.length <= 256 &&
+    !/[\u0000-\u001f\u007f-\u009f]/.test(value.id) &&
+    typeof value.name === 'string' &&
+    value.name.length > 0 &&
+    value.name.length <= 1024 &&
+    !/[\u0000-\u001f\u007f-\u009f]/.test(value.name)
+  );
 }
 
 export function createSettingsStore(settingsPath = getSettingsPath()) {
@@ -46,6 +63,14 @@ export function createSettingsStore(settingsPath = getSettingsPath()) {
     } else if ('useCensoredWordList' in stored) {
       loadError = new TypeError('Invalid saved censorship preference');
     }
+
+    if (isDefaultPlaylist(stored.defaultPlaylist)) {
+      settings.defaultPlaylist = stored.defaultPlaylist === null
+        ? null
+        : { id: stored.defaultPlaylist.id, name: stored.defaultPlaylist.name };
+    } else if ('defaultPlaylist' in stored) {
+      loadError = new TypeError('Invalid saved default playlist preference');
+    }
   } catch (error) {
     if (error.code !== 'ENOENT') loadError = error;
   }
@@ -57,9 +82,14 @@ export function createSettingsStore(settingsPath = getSettingsPath()) {
     if (key === 'useCensoredWordList' && typeof value !== 'boolean') {
       throw new TypeError('useCensoredWordList must be true or false');
     }
+    if (key === 'defaultPlaylist' && !isDefaultPlaylist(value)) {
+      throw new TypeError('defaultPlaylist must be null or a playlist id/name pair');
+    }
     if (!(key in DEFAULT_SETTINGS)) throw new RangeError(`Unsupported setting: ${key}`);
 
-    settings[key] = value;
+    settings[key] = key === 'defaultPlaylist' && value !== null
+      ? { id: value.id, name: value.name }
+      : value;
     const temporaryPath = `${settingsPath}.${process.pid}.tmp`;
 
     try {

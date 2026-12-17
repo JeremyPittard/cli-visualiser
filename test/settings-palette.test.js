@@ -3,8 +3,12 @@ import assert from 'node:assert/strict';
 import { createTestApp } from 'tui';
 import { createSettingsPalette } from '../src/ui/settings-palette.js';
 
-function createPaletteApp(onSelect, settings = { animation: 'ridges', useCensoredWordList: true }) {
-  const palette = createSettingsPalette(onSelect, settings);
+function createPaletteApp(
+  onSelect,
+  settings = { animation: 'ridges', useCensoredWordList: true },
+  isTidalConnected = () => false,
+) {
+  const palette = createSettingsPalette(onSelect, settings, isTidalConnected);
   const app = createTestApp({
     columns: 80,
     rows: 24,
@@ -98,18 +102,56 @@ test('offers a censorship toggle without exposing mapping edits', () => {
   assert.equal(palette.isOpen, true);
 });
 
-test('shows playlist action as faded and does not run it yet', () => {
+test('shows generic Send action and Tidal connection state without connect/disconnect menu items', () => {
   const selections = [];
-  const { app, palette } = createPaletteApp((value) => selections.push(value));
+  const { app, palette } = createPaletteApp(
+    (value) => selections.push(value),
+    { animation: 'ridges', useCensoredWordList: true },
+    () => false,
+  );
 
+  app.press('ctrl+p');
+  app.type('tidal');
+  const screen = app.screen().join('\\n');
+  assert.match(screen, /Connected services: Tidal not connected/);
+  assert.doesNotMatch(screen, /Connect Tidal|Disconnect Tidal/);
+  assert.match(screen, /Send to playlist/);
+  app.press('escape');
   app.press('ctrl+p');
   app.type('playlist');
   const item = app.find('Send to playlist');
   assert.ok(item);
-  assert.equal(app.cell(item.x, item.y).dim, true);
-  assert.match(app.screen().join('\n'), /coming soon/);
+  assert.notEqual(app.cell(item.x, item.y).dim, true);
   app.press('enter');
 
-  assert.deepEqual(selections, []);
-  assert.equal(palette.isOpen, true);
+  assert.deepEqual(selections, ['send-to-playlist']);
+  assert.equal(palette.isOpen, false);
+});
+
+test('opens the connected-services flow from the status row', () => {
+  const selections = [];
+  const { app, palette } = createPaletteApp(
+    (value) => selections.push(value),
+    { animation: 'ridges', useCensoredWordList: true },
+    () => true,
+  );
+
+  app.press('ctrl+p');
+  app.type('connected');
+  app.press('enter');
+
+  assert.deepEqual(selections, ['connected-services']);
+  assert.equal(palette.isOpen, false);
+});
+
+test('shows Tidal connection state in the connected-services row', () => {
+  const { app } = createPaletteApp(
+    () => {},
+    { animation: 'ridges', useCensoredWordList: true },
+    () => true,
+  );
+
+  app.press('ctrl+p');
+  app.type('tidal');
+  assert.match(app.screen().join('\\n'), /Connected services: Tidal connected/);
 });

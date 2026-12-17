@@ -30,11 +30,32 @@ test('applies setting changes immediately and persists them for next launch', (t
   assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), {
     animation: 'oscilloscope',
     useCensoredWordList: false,
+    defaultPlaylist: null,
   });
 
   const reloaded = createSettingsStore(path);
   assert.equal(reloaded.settings.animation, 'oscilloscope');
   assert.equal(reloaded.settings.useCensoredWordList, false);
+});
+
+test('persists and restores a non-secret default playlist selection', (t) => {
+  const path = join(temporaryDirectory(t), 'settings.json');
+  const store = createSettingsStore(path);
+  const playlist = { id: 'playlist-1', name: 'Road Trip' };
+
+  assert.deepEqual(store.update('defaultPlaylist', playlist), { saved: true, error: null });
+  assert.deepEqual(store.settings.defaultPlaylist, playlist);
+  assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')).defaultPlaylist, playlist);
+  assert.deepEqual(createSettingsStore(path).settings.defaultPlaylist, playlist);
+});
+
+test('rejects malformed default playlist selections', (t) => {
+  const store = createSettingsStore(join(temporaryDirectory(t), 'settings.json'));
+
+  assert.throws(() => store.update('defaultPlaylist', { id: '', name: 'Broken' }), TypeError);
+  assert.throws(() => store.update('defaultPlaylist', { id: 'id', name: '' }), TypeError);
+  assert.throws(() => store.update('defaultPlaylist', { id: ['bad', 'id'].join(String.fromCharCode(10)), name: 'Road Trip' }), TypeError);
+  assert.throws(() => store.update('defaultPlaylist', 'playlist-1'), TypeError);
 });
 
 test('migrates a saved waveform choice to oscilloscope', (t) => {

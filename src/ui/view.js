@@ -144,12 +144,15 @@ function trackSummary(state) {
 function drawHeader(frame, rect, state, trackPanelVisible) {
   const summary = trackPanelVisible ? null : trackSummary(state);
   const track = trackPanelVisible
-    ? `[track: ${state.demo ? 'DEMO' : 'NOW PLAYING'}]`
+    ? '[track: NOW PLAYING]'
     : `[track: ${display(summary)}]`;
   const header = joinFitting([
     { text: '[tidal-spectrum]', priority: 5 },
     { text: `[animation: ${settings.animation}]`, priority: 2 },
     { text: track, priority: 4 },
+    ...(state.tidalStatus
+      ? [{ text: `[TIDAL: ${state.tidalStatus}]`, priority: 3 }]
+      : []),
     { text: `[${frame.rect.columns}x${frame.rect.rows}]`, priority: 1 },
     { text: `[${formatClock()}]`, priority: 3 },
   ], rect.columns);
@@ -490,25 +493,60 @@ function drawSpectrumPanel(frame, rect, state) {
   drawSpectrumAnalyzer(frame, content, state);
 }
 
+function fitText(value, width) {
+  let fitted = String(value);
+  while (fitted && widthOf(fitted) > width) fitted = fitted.slice(0, -1);
+  return fitted;
+}
+
 function drawControls(frame, rect, state) {
-  const keys = state.controlsText || (state.demo
-    ? 'DEMO • SYNTHETIC AUDIO • [CTRL+P] Settings • [Q] Quit'
-    : '[SPACE] Play/Pause   [N] Next   [B] Previous   [CTRL+P] Settings   [Q] Quit');
+  const confirmationAge = Number.isFinite(state.sendConfirmationAt)
+    ? frame.time - state.sendConfirmationAt
+    : Infinity;
+  const showConfirmation = confirmationAge >= 0 && confirmationAge < 2200 &&
+    typeof state.sendConfirmationLabel === 'string';
+  if (showConfirmation) {
+    const progress = confirmationAge / 2200;
+    const background = themeRgb(theme.colors.spectrumBackground);
+    const success = themeRgb(theme.colors.meter);
+    const accent = themeRgb(theme.colors.spectrum);
+    drawShader(frame, rect, (x, y, time) => {
+      const center = progress * (rect.columns + 18) - 9;
+      const beam = Math.max(0, 1 - Math.abs(x - center) / 14);
+      const shimmer = 0.5 + 0.5 * Math.sin((x + y * 0.7) * 0.45 - time * 12);
+      const strength = Math.min(0.58, (0.08 + beam * 0.42 + shimmer * 0.07) * (1 - progress * 0.4));
+      return blendColors(background, beam > 0.18 ? accent : success, strength);
+    });
+  }
+
+  const controls = '[SPACE] Play/Pause   [N] Next   [B] Previous   [ALT+S] Send   [CTRL+P] Settings   [Q] Quit';
+  const toastActive = typeof state.controlsText === 'string' &&
+    (!Number.isFinite(state.controlsTextUntil) || frame.time <= state.controlsTextUntil);
+  const message = showConfirmation
+    ? state.sendConfirmationLabel
+    : toastActive
+      ? state.controlsText
+      : null;
 
   if (rect.rows === 1) {
-    text(frame, rect.x + 1, rect.y, keys, { fg: theme.colors.controls }, rect);
+    text(frame, rect.x + 1, rect.y, controls, { fg: theme.colors.controls }, rect);
     return;
   }
 
-  drawRule(frame, rect, rect.y, 'CONTROLS');
-  text(frame, rect.x + 1, rect.y + 1, keys, { fg: theme.colors.controls }, rect);
+  const title = rect.rows === 2 && message
+    ? `CONTROLS • ${fitText(message, Math.max(0, rect.columns - 14))}`
+    : 'CONTROLS';
+  drawRule(frame, rect, rect.y, title);
+  text(frame, rect.x + 1, rect.y + 1, controls, { fg: theme.colors.controls }, rect);
   if (rect.rows >= 3) {
     const playback = state.trackInfo?.playback;
-    const status = [
-      playback ? `${playback[0]}${playback.slice(1).toLowerCase()}` : null,
-      'Capture: system loopback',
-      `Peak hold: ${PEAK_HOLD_MS} ms`,
-    ].filter(Boolean).join(' • ');
+    const status = joinFitting([
+      message ? { text: fitText(message, Math.min(44, rect.columns - 2)), priority: 5 } : null,
+      state.tidalStatus ? { text: `TIDAL: ${state.tidalStatus}`, priority: 4 } : null,
+      playback ? { text: `${playback[0]}${playback.slice(1).toLowerCase()}`, priority: 3 } : null,
+      { text: 'Capture: system loopback', priority: 2 },
+      { text: `Peak hold: ${PEAK_HOLD_MS} ms`, priority: 1 },
+    ].filter(Boolean), rect.columns - 2);
     text(frame, rect.x + 1, rect.y + 2, status, { fg: theme.colors.status }, rect);
   }
 }

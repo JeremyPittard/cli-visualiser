@@ -10,6 +10,12 @@ import {
 import { readNowPlaying, sendMediaControl } from "./windows-media.js";
 import { drawApp } from "./ui/view.js";
 import { createSettingsPalette } from "./ui/settings-palette.js";
+import { createTidalAuth } from "./tidal/auth.js";
+import { createTidalEnvStore } from "./tidal/env-store.js";
+import { createTidalOAuth } from "./tidal/oauth.js";
+import { createTidalClientTokenProvider } from "./tidal/client-token.js";
+import { createTidalPlaylistApi } from "./tidal/playlist-api.js";
+import { createPlaylistFlow } from "./ui/playlist-flow.js";
 
 const TRACK_INFO_FIELDS = [
   "title",
@@ -30,12 +36,14 @@ const SPECTRUM_HISTORY_LIMIT = 28;
 const spectrumHistory = [];
 const SILENT_OSCILLOSCOPE_SAMPLES = new Float32Array(2048);
 let lastSpectrumSampleAt = -Infinity;
-const demo = process.argv.includes("--demo");
 const state = {
-  demo,
   trackText: "",
   trackInfo: null,
   controlsText: null,
+  controlsTextUntil: null,
+  sendConfirmationAt: null,
+  sendConfirmationLabel: null,
+  frameTime: 0,
   levels: Array(24).fill(0),
   peaks: [],
   captureError: null,
@@ -49,20 +57,73 @@ let nowPlayingTimer;
 let app;
 let stopped = false;
 
-const settingsPalette = createSettingsPalette((selection) => {
-  const result = applyPaletteSelection(selection);
-  state.controlsText = result.saved
-    ? null
-    : "Preferences not saved • current change is session-only";
+function showControlsToast(message, durationMs = 3_500) {
+  state.controlsText = message;
+  state.controlsTextUntil = message ? state.frameTime + durationMs : null;
   app?.redraw();
+}
+
+const tidalEnvStore = createTidalEnvStore();
+const tidalAuth = createTidalAuth({
+  store: tidalEnvStore,
+  oauth: createTidalOAuth(),
 });
+const tidalClientTokenProvider = createTidalClientTokenProvider({
+  loadConfig: () => tidalEnvStore.loadConfig(),
+});
+const tidalPlaylistApi = createTidalPlaylistApi({
+  getUserAccessToken: () => tidalAuth.getAccessToken(),
+  getCatalogAccessToken: () => tidalClientTokenProvider.getToken(),
+});
+state.tidalStatus = tidalAuth.isConnected() ? "Connected" : "Not connected";
+
+const playlistFlow = createPlaylistFlow({
+  auth: tidalAuth,
+  api: tidalPlaylistApi,
+  settingsStore,
+  onConnectionChange: (connected) => {
+    state.tidalStatus = connected ? "Connected" : "Not connected";
+    app?.redraw();
+  },
+  onStatus: (message) => showControlsToast(message),
+  onSendComplete: ({ trackTitle, playlistName }) => {
+    state.sendConfirmationAt = state.frameTime;
+    state.sendConfirmationLabel = `✓ Sent ${trackTitle} to ${playlistName}`;
+    app?.redraw();
+  },
+});
+
+function handleSettingsSelection(selection) {
+  if (selection === "send-to-playlist") {
+    void playlistFlow.startSend(state.trackInfo, "menu");
+    app?.redraw();
+    return;
+  }
+  if (selection === "connected-services") {
+    playlistFlow.openServices();
+    app?.redraw();
+    return;
+  }
+
+  const result = applyPaletteSelection(selection);
+  showControlsToast(
+    result.saved ? null : "Preferences not saved • current change is session-only",
+  );
+}
+
+const settingsPalette = createSettingsPalette(
+  handleSettingsSelection,
+  undefined,
+  () => state.tidalStatus === "Connected",
+);
 if (settingsStore.loadError) {
-  state.controlsText = "Settings unreadable • using defaults";
+  showControlsToast("Settings unreadable • using defaults");
 }
 
 function cleanup() {
   if (stopped) return;
   stopped = true;
+  void tidalAuth.cancelPending().catch(() => {});
   clearInterval(nowPlayingTimer);
   try {
     stopCapture();
@@ -75,11 +136,9 @@ function shutdown() {
 }
 
 function runMediaControl(action) {
-  if (demo) return;
   sendMediaControl(action).catch((error) => {
     const detail = error instanceof Error ? error.message : String(error);
-    state.controlsText = `Media control failed: ${detail.slice(0, 88)}`;
-    app?.redraw();
+    showControlsToast(`Media control failed: ${detail.slice(0, 88)}`);
   });
 }
 
@@ -90,7 +149,6 @@ function hasTrackInfoChanged(current, previous) {
 }
 
 function refreshNowPlaying() {
-  if (demo) return;
   let currentTrack = null;
   let trackText;
   try {
@@ -110,35 +168,13 @@ function refreshNowPlaying() {
   }
 }
 
-function demoLevels(frame) {
-  const elapsedFrames = frame.time / 33;
-  return Array.from({ length: 24 }, (_, index) => {
-    const envelope = Math.max(
-      0,
-      Math.sin(index * 0.21 + elapsedFrames * 0.045),
-    );
-    const ripple = 0.65 + 0.35 * Math.sin(index * 0.61 - elapsedFrames * 0.08);
-    return Math.min(1, envelope * ripple);
-  });
-}
-
-function demoOscilloscopeSamples(frame) {
-  const phase = frame.time / 1000;
-  return Array.from({ length: 512 }, (_, index) => {
-    const angle = (index / 512) * Math.PI * 2;
-    const envelope = 0.35 + 0.65 * Math.max(0, Math.sin(angle * 0.4 + phase));
-    return Math.sin(angle * 8 + phase * 12) * envelope;
-  });
-}
-
 function view(frame) {
+  state.frameTime = frame.time;
   const now = Date.now();
   const fresh = latestFrame && now - latestFrame.at < 300;
-  const targetBands = demo
-    ? demoLevels(frame)
-    : fresh && latestFrame.rms > 0.005
-      ? latestFrame.bands
-      : Array(24).fill(0);
+  const targetBands = fresh && latestFrame.rms > 0.005
+    ? latestFrame.bands
+    : Array(24).fill(0);
 
   displayedBands = smoothLevels(displayedBands, targetBands);
   peakBands = updatePeakHold(peakBands, displayedBands, now);
@@ -147,11 +183,9 @@ function view(frame) {
   );
   state.levels = displayedBands;
   state.peaks = peakBands;
-  state.oscilloscopeSamples = demo
-    ? demoOscilloscopeSamples(frame)
-    : fresh
-      ? latestFrame.oscilloscopeSamples
-      : SILENT_OSCILLOSCOPE_SAMPLES;
+  state.oscilloscopeSamples = fresh
+    ? latestFrame.oscilloscopeSamples
+    : SILENT_OSCILLOSCOPE_SAMPLES;
   if (now - lastSpectrumSampleAt >= SPECTRUM_HISTORY_INTERVAL_MS) {
     spectrumHistory.push([...displayedBands]);
     if (spectrumHistory.length > SPECTRUM_HISTORY_LIMIT)
@@ -165,13 +199,19 @@ function view(frame) {
   );
   drawApp(frame, state);
   settingsPalette.draw(frame);
+  playlistFlow.draw(frame);
 }
 
 function keys(key) {
-  if (settingsPalette.handleShortcut(key)) {
+  if (!playlistFlow.isOpen && settingsPalette.handleShortcut(key)) {
     app?.redraw();
     return true;
   }
+  if (playlistFlow.handleShortcut(key, state.trackInfo, settingsPalette.isOpen)) {
+    app?.redraw();
+    return true;
+  }
+  if (playlistFlow.isOpen) return false;
   if (
     matchesShortcut(key, "q") ||
     matchesShortcut(key, "escape") ||
@@ -195,22 +235,18 @@ function keys(key) {
   return false;
 }
 
-if (demo) {
-  state.trackText = "Synthetic demo audio\nDemo artist\nDemo album";
-} else {
-  stopCapture = startSystemAudio(
-    (frame) => {
-      latestFrame = { ...frame, at: Date.now() };
-      state.captureError = null;
-    },
-    (error) => {
-      state.captureError = error.message;
-      app?.redraw();
-    },
-  );
-  refreshNowPlaying();
-  nowPlayingTimer = setInterval(refreshNowPlaying, 1000);
-}
+stopCapture = startSystemAudio(
+  (frame) => {
+    latestFrame = { ...frame, at: Date.now() };
+    state.captureError = null;
+  },
+  (error) => {
+    state.captureError = error.message;
+    app?.redraw();
+  },
+);
+refreshNowPlaying();
+nowPlayingTimer = setInterval(refreshNowPlaying, 1000);
 
 app = runApp({
   colors: "truecolor",

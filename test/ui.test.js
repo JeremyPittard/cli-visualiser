@@ -34,7 +34,6 @@ function render(state, dimensions = { columns: 100, rows: 30 }) {
 
 function baseState(overrides = {}) {
   return {
-    demo: false,
     trackText: '',
     trackInfo: TRACK,
     levels: Array(24).fill(0.6),
@@ -61,6 +60,65 @@ test('draws bracketed header, rule, and adjacent panels in design order', () => 
   assert.ok(meter.y < track.y && track.y < spectrum.y && spectrum.y < controls.y);
   assert.match(joined, /\[Peak band: .* dBFS\]/);
   assert.match(joined, /\[SPACE\] Play\/Pause/);
+});
+
+test('shows Tidal connection state in the controls status line', () => {
+  const screen = render(baseState({ tidalStatus: 'Connected' })).screen().join('\\n');
+  assert.match(screen, /TIDAL: Connected/);
+});
+
+test('keeps playback controls visible while showing status feedback', () => {
+  const screen = render(baseState({ controlsText: 'Tidal request failed' })).screen().join('\\n');
+  assert.match(screen, /Tidal request failed/);
+  assert.ok(screen.includes('[SPACE] Play/Pause'));
+});
+
+test('expires control toasts while keeping keyboard shortcuts visible', () => {
+  const state = baseState({
+    controlsText: 'Tidal request failed',
+    controlsTextUntil: 1_000,
+  });
+  const app = render(state);
+  assert.match(app.screen().join('\\n'), /Tidal request failed/);
+
+  app.frame.time = 1_001;
+  drawApp(app.frame, state);
+  app.settle();
+  assert.doesNotMatch(app.screen().join('\\n'), /Tidal request failed/);
+  assert.ok(app.screen().join('\\n').includes('[SPACE] Play/Pause'));
+});
+
+test('shows a sent confirmation during a short shader pulse, then returns to controls', () => {
+  const app = render(baseState({
+    sendConfirmationAt: 0,
+    sendConfirmationLabel: '✓ Sent Nightwalker to Road Trip',
+  }));
+
+  assert.match(app.screen().join('\\n'), /Sent Nightwalker to Road Trip/);
+  assert.ok(app.screen().join('\\n').includes('[SPACE] Play/Pause'));
+  const expired = render(baseState({
+    sendConfirmationAt: -2_500,
+    sendConfirmationLabel: '✓ Sent Nightwalker to Road Trip',
+  })).screen().join('\\n');
+  assert.doesNotMatch(expired, /Sent Nightwalker to Road Trip/);
+  assert.match(expired, /\[SPACE\] Play\/Pause/);
+});
+
+test('keeps hotkeys visible with a message on two-row compact controls panel', () => {
+  const screen = render(
+    baseState({ controlsText: 'Tidal request failed' }),
+    { columns: 80, rows: 24 },
+  ).screen().join('\\n');
+  assert.match(screen, /CONTROLS • Tidal request failed/);
+  assert.ok(screen.includes('[SPACE] Play/Pause'));
+});
+
+test('keeps Tidal connection status visible on compact layouts', () => {
+  const screen = render(
+    baseState({ tidalStatus: 'Connected' }),
+    { columns: 80, rows: 24 },
+  ).screen();
+  assert.match(screen[0], /TIDAL: Connected/);
 });
 
 test('shows only track fields Windows provides', () => {
